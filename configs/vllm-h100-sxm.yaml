@@ -1,0 +1,83 @@
+# =============================================================================
+# Petronella Technology Group - vLLM Configuration for H100 SXM
+# =============================================================================
+#
+# NVIDIA H100 SXM Specifications:
+#   - 80 GB HBM3 VRAM per GPU
+#   - 3,350 GB/s memory bandwidth
+#   - NVLink 4.0: 900 GB/s bidirectional (18 links)
+#   - NVSwitch: Full mesh connectivity in DGX/HGX systems
+#   - FP8 Tensor Core: 3,958 TFLOPS
+#   - 528 Tensor Cores (4th gen), 16,896 CUDA cores
+#   - TDP: 700W
+#
+# The H100 SXM is the gold standard for LLM inference:
+#   - NVLink enables efficient Tensor Parallelism (no PCIe bottleneck)
+#   - HBM3 bandwidth is 2x higher than consumer GPUs
+#   - FP8 Transformer Engine for automatic mixed precision
+#   - Large L2 cache (50MB) reduces HBM3 access frequency
+#
+# NVLink means you should prefer Tensor Parallelism for latency-sensitive
+# workloads. Use Pipeline Parallelism only when serving many concurrent
+# users and throughput matters more than per-request latency.
+#
+# GPU Count Recommendations:
+#   1x H100 (80GB):   Llama 3.1 70B (FP8), Qwen2.5 72B (FP8)
+#   2x H100 (160GB):  Llama 3.1 70B (BF16 full ctx), Mixtral 8x22B (FP8)
+#   4x H100 (320GB):  Llama 3.1 405B (FP8), DeepSeek-V3 (FP8)
+#   8x H100 (640GB):  Llama 3.1 405B (BF16), DeepSeek-V3 (BF16)
+#
+# Docs: https://petronellatech.com/hardware/nvidia-dgx/
+# =============================================================================
+
+# --- Model Configuration ---
+model: meta-llama/Llama-3.1-405B-Instruct
+dtype: bfloat16
+quantization: null  # FP8 available but BF16 fits on 8x H100
+trust_remote_code: true
+
+# --- Parallelism ---
+# H100 SXM has NVLink -- use Tensor Parallelism for lowest latency
+tensor_parallel_size: 8
+pipeline_parallel_size: 1
+
+# --- Memory Configuration ---
+# HBM3 allows aggressive utilization with predictable performance
+gpu_memory_utilization: 0.92
+max_model_len: 32768
+swap_space: 4  # GiB -- less needed with HBM3
+kv_cache_dtype: auto
+
+# --- Scheduling ---
+max_num_seqs: 256
+max_num_batched_tokens: 32768
+enable_chunked_prefill: true
+
+# --- H100-Specific Performance ---
+# Enable CUDA graphs for repeated inference patterns
+enforce_eager: false
+disable_log_requests: true
+disable_log_stats: false
+
+# --- Serving ---
+host: 0.0.0.0
+port: 8000
+api_key: null
+
+# --- NCCL Optimizations for NVLink ---
+# These are set as environment variables in docker-compose, but documented here:
+# NCCL_ALGO=Ring,Tree        -- Use ring for all-reduce, tree for broadcast
+# NCCL_PROTO=Simple          -- Simple protocol for NVLink
+# NCCL_MIN_NCHANNELS=4       -- Minimum NCCL channels
+# NCCL_MAX_NCHANNELS=12      -- Maximum NCCL channels (tuned for 8-GPU)
+
+# --- Memory Budget (8x H100 SXM, Llama 3.1 405B BF16) ---
+# Model weights (BF16):  ~810GB total, ~101GB per GPU with TP=8
+# KV cache at 32K ctx:   ~160GB total, ~20GB per GPU
+# Activation memory:     ~40GB total, ~5GB per GPU
+# CUDA workspace:        ~10GB per GPU
+# Total per GPU:         ~136GB -- exceeds 80GB single GPU
+# With TP=8 sharding:    ~101GB weights / 8 = ~12.6GB per GPU (sharded)
+#                         + ~20GB KV cache + ~5GB activations + ~10GB overhead
+#                         = ~47.6GB per GPU of 80GB = 60% utilization
+#                         Remaining 32.4GB available for larger batch/context
