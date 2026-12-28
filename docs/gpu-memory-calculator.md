@@ -113,35 +113,14 @@ Look up your model and GPU combination:
 | GPU | VRAM | Largest BF16 Model | Largest FP8 Model | Largest INT4 Model |
 |-----|------|-------------------|-------------------|-------------------|
 | RTX 4090 | 24 GB | 8B | 13B | 30B |
-| RTX 6000 Ada | 48 GB | 22B | 40B | 70B |
-| RTX 6000 Pro (Blackwell) | 96 GB | 40B | 70B | 140B |
-| A100 40GB | 40 GB | 13B | 30B | 65B |
-| A100 80GB | 80 GB | 30B | 65B | 140B |
-| H100 SXM | 80 GB | 30B | 65B | 140B |
-| H200 NVL | 141 GB | 65B | 130B | 260B |
 
 **Note:** These assume 32K context. Longer context reduces the maximum model size.
 
 #### Multi-GPU (Pipeline Parallel over PCIe)
 
-| GPUs | Config | Llama 3.1 70B BF16 | Llama 3.1 405B FP8 | Mixtral 8x22B BF16 |
-|------|--------|--------------------|--------------------|---------------------|
-| 2x RTX 4090 (48GB) | PP=2 | 16K ctx | No | No |
-| 2x RTX 6000 Pro (192GB) | PP=2 | 65K ctx | No | 32K ctx |
-| 4x RTX 4090 (96GB) | PP=4 | 32K ctx | No | 16K ctx |
-| 4x RTX 6000 Pro (384GB) | PP=4 | 128K ctx | 16K ctx | 65K ctx |
-| 4x H100 (320GB) | PP=4 | 128K ctx | 16K ctx | 65K ctx |
-| 8x RTX 6000 Pro (768GB) | PP=8 | 128K ctx | 65K ctx | 128K ctx |
-| 8x H100 (640GB) | PP=8 | 128K ctx | 32K ctx | 128K ctx |
-
-#### Multi-GPU (Tensor Parallel over NVLink)
-
-| GPUs | Config | Llama 3.1 405B BF16 | Llama 3.1 405B FP8 |
-|------|--------|---------------------|---------------------|
-| 4x H100 SXM (320GB) | TP=4 | No (810GB weights) | 16K ctx |
-| 8x H100 SXM (640GB) | TP=8 | 16K ctx | 32K ctx |
-| 4x H200 NVL (564GB) | TP=4 | No | 32K ctx |
-| 8x H200 NVL (1128GB) | TP=8 | 32K ctx | 128K ctx |
+| GPUs | Config | Llama 3.1 70B BF16 | Llama 3.1 70B AWQ | Qwen2.5 14B BF16 |
+|------|--------|--------------------|-------------------|------------------|
+| 2x RTX 4090 (48GB) | PP=2 | No | ~4K ctx | 16K ctx |
 
 ## Calculating Your Configuration
 
@@ -178,55 +157,32 @@ Max concurrency at context C = Max_tokens / C
 --gpu-memory-utilization = 0.90 (safe default, increase to 0.95 if stable)
 ```
 
-## Worked Example
+## Worked Example: 2x RTX 4090
 
-**Goal:** Serve Llama 3.1 70B on 4x RTX 6000 Pro (Blackwell) with PP=4.
+**Goal:** Serve a model on Dell PowerEdge R750 with 2x RTX 4090 (24GB each, 48GB total).
 
-**Step 1: Weight memory**
-```
-70B * 2 bytes (BF16) = 140 GB total
-140 GB / 4 GPUs = 35 GB per GPU
-```
+Llama 3.1 70B BF16 weights are 140GB and do not fit. Use a 14B BF16 model, or a 70B AWQ checkpoint.
 
-**Step 2: Available for KV**
+**14B BF16, PP=2**
 ```
-96 GB * 0.90 = 86.4 GB usable
-86.4 GB - 35 GB weights - 4 GB overhead = 47.4 GB for KV cache per GPU
-Total KV budget: 47.4 * 4 = 189.6 GB
+Weight per GPU     = 28 GB / 2 = 14 GB
+Usable VRAM        = 24 GB * 0.85 = 20.4 GB
+Available for KV   = 20.4 - 14 - 3 = 3.4 GB per GPU
+Recommended flags  = --pipeline-parallel-size 2 --max-model-len 16384
+                     --gpu-memory-utilization 0.85
 ```
 
-**Step 3: Context/concurrency trade-off**
+**70B AWQ INT4, PP=2**
 ```
-KV per token (Llama 70B, BF16) = 328 KB
-
-At 32K context:
-  Tokens per sequence = 32,768
-  Memory per sequence = 32,768 * 328 KB = 10.2 GB
-  Max sequences = 189.6 GB / 10.2 GB = 18 concurrent
-
-At 65K context:
-  Tokens per sequence = 65,536
-  Memory per sequence = 65,536 * 328 KB = 20.5 GB
-  Max sequences = 189.6 GB / 20.5 GB = 9 concurrent
-
-At 128K context:
-  Tokens per sequence = 131,072
-  Memory per sequence = 131,072 * 328 KB = 40.9 GB
-  Max sequences = 189.6 GB / 40.9 GB = 4 concurrent
+Weight per GPU     = ~40 GB / 2 = ~20 GB
+Usable VRAM        = 24 GB * 0.85 = 20.4 GB
+Available for KV   = 20.4 - 20 - 2 = ~0 GB to 1 GB per GPU
+Recommended flags  = --quantization awq_marlin --max-model-len 4096
+                     --max-num-seqs 8 --gpu-memory-utilization 0.85
 ```
 
-**Step 4: vLLM config**
-```bash
---pipeline-parallel-size 4
---max-model-len 65536
---max-num-seqs 9
---gpu-memory-utilization 0.90
-```
+GPU 0 on this class of server may already hold a few hundred MiB for Xorg. Keep `gpu_memory_utilization` at 0.85 unless the display stack is stopped.
 
 ## Further Reading
 
-- [RTX 6000 Pro Multi-GPU vLLM Guide](https://petronellatech.com/hardware/rtx-6000-pro-blackwell-multi-gpu-vllm/)
-- [Pipeline vs Tensor Parallelism](docs/pipeline-vs-tensor.md)
-- [H100/H200 NVLink Cluster Scaling](https://petronellatech.com/hardware/h100-h200-nvlink-cluster-scaling/)
-- [AI Development Systems](https://petronellatech.com/hardware/ai-development-systems/)
-- [Petronella Technology Group AI Services](https://petronellatech.com/ai/ai-services/)
+- [Pipeline vs Tensor Parallelism](pipeline-vs-tensor.md)

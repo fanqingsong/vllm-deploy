@@ -96,46 +96,18 @@ Each all-reduce transfers `2 * (N-1) / N * data_size` bytes across all GPUs, whe
 
 | Your Setup | Recommendation | Docker Compose File |
 |------------|---------------|-------------------|
-| 2-8x GPUs, PCIe, many users | **Pipeline Parallel** | `2-gpu-pp.yml` to `8-gpu-pp.yml` |
-| 2-8x GPUs, NVLink, low latency | **Tensor Parallel** | `8-gpu-tp.yml` |
-| 2-8x GPUs, NVLink, many users | **TP or PP** (benchmark both) | Compare with `benchmark.py` |
-| Mixed GPUs, any interconnect | **Pipeline Parallel** | See `vllm-mixed-gpu.yaml` |
-| DGX H100/H200 | **Tensor Parallel** | `8-gpu-tp.yml` |
-| RTX 6000 Pro workstation | **Pipeline Parallel** | `4-gpu-pp.yml` |
+| 2x RTX 4090, PCIe, dual-socket server | **Pipeline Parallel** | `docker-compose.yml` |
 
-## Hybrid: PP + TP
-
-vLLM supports combining both strategies. For example, with 8 GPUs:
-- `--tensor-parallel-size 2 --pipeline-parallel-size 4`: 4 pipeline stages, each with 2-GPU TP
-- Useful when you have NVLink between GPU pairs but PCIe between pairs
-
-This is advanced and requires benchmarking to find the optimal split. Start with pure PP or pure TP first.
+RTX 4090 has no NVLink. On the PowerEdge R750 the two cards are on different CPU sockets, so this project uses pipeline parallelism.
 
 ## Benchmarking
 
-Use the included benchmark script to compare PP vs TP on your hardware:
-
 ```bash
-# Start PP and TP instances on different ports
-docker compose -f 4-gpu-pp.yml up -d    # Port 8000
-docker compose -f 8-gpu-tp.yml up -d    # Port 8001
-
-# Run comparison benchmark
-python scripts/benchmark.py --compare \
-    --pp-url http://localhost:8000 \
-    --tp-url http://localhost:8001 \
-    --concurrency 1,4,8,16,32,64
+docker compose up -d
+python scripts/benchmark.py --url http://localhost:8000 --concurrency 1,4,8,16,32
 ```
-
-Expected results on PCIe systems:
-- **Concurrency 1-2**: TP wins (lower per-request latency)
-- **Concurrency 8+**: PP wins (better throughput from bubble filling)
-- **Crossover point**: Typically around concurrency 4-8
 
 ## Further Reading
 
-- [RTX 6000 Pro Multi-GPU vLLM Guide](https://petronellatech.com/hardware/rtx-6000-pro-blackwell-multi-gpu-vllm/)
-- [H100/H200 NVLink Cluster Scaling](https://petronellatech.com/hardware/h100-h200-nvlink-cluster-scaling/)
-- [NVIDIA DGX Systems](https://petronellatech.com/hardware/nvidia-dgx/)
-- [AI Development Systems](https://petronellatech.com/hardware/ai-development-systems/)
-- [Petronella Technology Group AI Services](https://petronellatech.com/ai/ai-services/)
+- [Pipeline vs Tensor Parallelism](pipeline-vs-tensor.md)
+- [GPU Memory Calculator](gpu-memory-calculator.md)

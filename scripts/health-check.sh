@@ -78,10 +78,15 @@ CUDA_VERSION=$(nvidia-smi --query-gpu=cuda_version --format=csv,noheader | head 
 log_pass "NVIDIA driver version: $DRIVER_VERSION"
 log_info "CUDA version: $CUDA_VERSION"
 
-# Check minimum driver version for vLLM (535+ recommended)
+# Check minimum driver version for vLLM
+# CUDA 13 images (current vllm/vllm-openai:latest) need driver 580+.
 DRIVER_MAJOR=$(echo "$DRIVER_VERSION" | cut -d. -f1)
 if [[ "$DRIVER_MAJOR" -lt 535 ]]; then
     log_warn "Driver $DRIVER_VERSION is old. vLLM recommends 535+ for best compatibility."
+elif [[ "$DRIVER_MAJOR" -lt 580 ]]; then
+    log_warn "Driver $DRIVER_VERSION is below 580. Use a CUDA 12.x vLLM image (for example *-cu129), not the default CUDA 13 image."
+else
+    log_pass "Driver $DRIVER_VERSION supports CUDA 13 vLLM images"
 fi
 
 # ---------------------------------------------------------------------------
@@ -96,6 +101,19 @@ log_info "GPUs detected: $GPU_COUNT"
 nvidia-smi --query-gpu=index,name,memory.total,pci.bus_id --format=csv,noheader | while IFS=',' read -r idx name mem bus; do
     log_info "  GPU $idx:$(echo "$name" | xargs) | $(echo "$mem" | xargs) |$(echo "$bus" | xargs)"
 done
+
+GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1 | xargs)
+GPU_MEM_TOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | xargs)
+if [[ "$GPU_NAME" == *"4090"* ]]; then
+    log_info "RTX 4090 detected (${GPU_MEM_TOTAL} MiB). Use docker-compose/docker-compose.yml for 2-GPU hosts."
+    log_info "70B BF16 models need quantization (AWQ/GPTQ) on 24GB cards."
+fi
+if [[ "$GPU_COUNT" -ge 2 ]]; then
+    BUS_IDS=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader | awk -F: '{print $2}' | sort -u | wc -l)
+    if [[ "$BUS_IDS" -gt 1 ]]; then
+        log_info "GPUs span multiple PCI domains -- typical of dual-socket servers. Prefer Pipeline Parallelism."
+    fi
+fi
 
 # ---------------------------------------------------------------------------
 # 3. GPU Memory
@@ -118,6 +136,12 @@ nvidia-smi --query-gpu=index,memory.used,memory.total,memory.free --format=csv,n
         echo -e "  ${GREEN}[PASS]${NC} GPU $idx: ${used_val}MiB / ${total_val}MiB (${pct_used}% used)"
     fi
 done
+
+# Display stacks (Xorg) show up as Type G, not compute apps, and reduce usable VRAM.
+GRAPHICS_PROCS=$(nvidia-smi 2>/dev/null | grep -E 'Xorg|gnome-shell|wayland' || true)
+if [[ -n "$GRAPHICS_PROCS" ]]; then
+    log_warn "Graphics processes detected on the GPU. RTX 4090 hosts should keep gpu_memory_utilization around 0.85."
+fi
 
 # ---------------------------------------------------------------------------
 # 4. GPU Temperature
@@ -176,6 +200,9 @@ if nvidia-smi nvlink --status 2>/dev/null | grep -q "Link"; then
 else
     log_info "No NVLink detected -- GPUs connected via PCIe"
     log_info "Use Pipeline Parallelism for multi-GPU deployments"
+    if [[ "${GPU_NAME:-}" == *"4090"* ]] || [[ "${GPU_NAME:-}" == *"GeForce"* ]]; then
+        log_info "GeForce cards have no NVLink. Keep VLLM_ENABLE_CUDA_COMPATIBILITY=0."
+    fi
 fi
 
 # ---------------------------------------------------------------------------

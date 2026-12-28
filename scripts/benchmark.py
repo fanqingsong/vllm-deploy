@@ -26,7 +26,7 @@ Usage:
 
     # Custom model and prompt settings
     python benchmark.py --url http://localhost:8000 \\
-        --model meta-llama/Llama-3.1-70B-Instruct \\
+        --model Llama-3.1-70B-Instruct \\
         --input-len 512 --output-len 256 --num-requests 200
 
     # Output results as JSON

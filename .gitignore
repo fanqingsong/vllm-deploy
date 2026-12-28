@@ -1,0 +1,7 @@
+# Pre-downloaded model weights
+models/**
+!models/.gitkeep
+!models/README.md
+
+# Local runtime env
+docker-compose/.env

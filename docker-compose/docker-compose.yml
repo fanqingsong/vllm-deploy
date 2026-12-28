@@ -1,0 +1,117 @@
+# =============================================================================
+# vLLM deployment for 2x NVIDIA GeForce RTX 4090 (24GB)
+# =============================================================================
+#
+# Models are loaded from a local directory. Download weights first, then start.
+# The container only accepts a local model path such as /models/<name>.
+#
+# Target host example:
+#   Dell PowerEdge R750
+#   GPU 0: NVIDIA GeForce RTX 4090  24564 MiB  PCI 0000:17:00.0
+#   GPU 1: NVIDIA GeForce RTX 4090  24564 MiB  PCI 0000:CA:00.0
+#   Driver 580.159.03, CUDA 13.0
+#
+# Usage:
+#   1. Put a complete model folder under ../models/
+#   2. cp .env.example .env
+#   3. docker compose up -d
+# =============================================================================
+
+name: vllm
+
+services:
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: vllm
+    runtime: nvidia
+    ipc: host
+    shm_size: "8gb"
+    restart: unless-stopped
+
+    ports:
+      - "${VLLM_PORT:-8000}:8000"
+
+    volumes:
+      - ${MODEL_CACHE_DIR:-../models}:/models:ro
+      - ../scripts/serve-local-model.sh:/usr/local/bin/serve-local-model.sh:ro
+
+    environment:
+      - VLLM_LOGGING_LEVEL=${VLLM_LOG_LEVEL:-info}
+      - CUDA_VISIBLE_DEVICES=0,1
+      - NVIDIA_VISIBLE_DEVICES=0,1
+      - VLLM_ENABLE_CUDA_COMPATIBILITY=${VLLM_ENABLE_CUDA_COMPATIBILITY:-0}
+      - NCCL_DEBUG=WARN
+      - NCCL_IB_DISABLE=1
+      - NCCL_P2P_DISABLE=0
+      - VLLM_MODEL=${VLLM_MODEL:-/models/Qwen2.5-0.5B-Instruct}
+      - VLLM_SERVED_MODEL_NAME=${VLLM_SERVED_MODEL_NAME:-Qwen2.5-0.5B-Instruct}
+      - MAX_MODEL_LEN=${MAX_MODEL_LEN:-2048}
+      - GPU_MEMORY_UTILIZATION=${GPU_MEMORY_UTILIZATION:-0.85}
+      - MAX_NUM_SEQS=${MAX_NUM_SEQS:-8}
+      - MAX_NUM_BATCHED_TOKENS=${MAX_NUM_BATCHED_TOKENS:-2048}
+      - SWAP_SPACE=${SWAP_SPACE:-4}
+      - DTYPE=${DTYPE:-auto}
+      - KV_CACHE_DTYPE=${KV_CACHE_DTYPE:-auto}
+      - QUANTIZATION=${QUANTIZATION:-none}
+      - VLLM_API_KEY=${VLLM_API_KEY:-}
+      - PIPELINE_PARALLEL_SIZE=${PIPELINE_PARALLEL_SIZE:-1}
+      - TENSOR_PARALLEL_SIZE=${TENSOR_PARALLEL_SIZE:-1}
+
+    entrypoint: ["bash", "-lc"]
+    command:
+      - |
+        set -euo pipefail
+        args=(
+          --model "$${VLLM_MODEL}"
+          --host 0.0.0.0
+          --port 8000
+          --pipeline-parallel-size "$${PIPELINE_PARALLEL_SIZE}"
+          --tensor-parallel-size "$${TENSOR_PARALLEL_SIZE}"
+          --max-model-len "$${MAX_MODEL_LEN}"
+          --gpu-memory-utilization "$${GPU_MEMORY_UTILIZATION}"
+          --max-num-seqs "$${MAX_NUM_SEQS}"
+          --max-num-batched-tokens "$${MAX_NUM_BATCHED_TOKENS}"
+          --swap-space "$${SWAP_SPACE}"
+          --dtype "$${DTYPE}"
+          --kv-cache-dtype "$${KV_CACHE_DTYPE}"
+          --enable-chunked-prefill
+          --disable-log-requests
+          --served-model-name "$${VLLM_SERVED_MODEL_NAME}"
+          --trust-remote-code
+        )
+        if [[ -n "$${QUANTIZATION}" && "$${QUANTIZATION}" != "none" ]]; then
+          args+=(--quantization "$${QUANTIZATION}")
+        fi
+        if [[ -n "$${VLLM_API_KEY}" ]]; then
+          args+=(--api-key "$${VLLM_API_KEY}")
+        fi
+        exec bash /usr/local/bin/serve-local-model.sh "$${args[@]}"
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 2
+              capabilities: [gpu]
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
+
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      stack:
+        soft: 67108864
+        hard: 67108864
