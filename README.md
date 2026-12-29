@@ -79,7 +79,7 @@ VLLM_SERVED_MODEL_NAME=Qwen4-35B-A3B-FP8
 VLLM_PORT=80
 VLLM_API_KEY=your-secure-key
 TENSOR_PARALLEL_SIZE=2
-MAX_MODEL_LEN=8192
+MAX_MODEL_LEN=16384
 GPU_MEMORY_UTILIZATION=0.95
 KV_CACHE_DTYPE=nvfp4
 ENABLE_AUTO_TOOL_CHOICE=true
@@ -123,7 +123,7 @@ curl http://127.0.0.1/v1/chat/completions \
   }'
 ```
 
-`/v1/models` should report `"id": "Qwen4-35B-A3B-FP8"` and `"max_model_len": 8192`.
+`/v1/models` should report `"id": "Qwen4-35B-A3B-FP8"` and `"max_model_len": 16384`.
 
 If localhost works but another machine times out, the host firewall may be open while a network ACL still blocks the published port. On the reference network, ports `8000` and `18000` timed out from outside, while port `80` succeeded.
 
@@ -134,7 +134,7 @@ Use an OpenAI-compatible provider:
 - Base URL: `http://<host-ip>/v1` when `VLLM_PORT=80`
 - API key: the value of `VLLM_API_KEY`
 - Model: `Qwen4-35B-A3B-FP8`
-- Max tokens: `4096` or `8192`. Do not use `262144`.
+- Max tokens: `4096` or `8192`. Do not use `262144`. Keep input plus output within `16384`.
 
 Tool calling requires the server flags already enabled in compose:
 
@@ -174,7 +174,7 @@ See [docs/gpu-memory-calculator.md](docs/gpu-memory-calculator.md). Quick refere
 
 | Model | Notes | Suggested Setup |
 |-------|-------|-----------------|
-| Qwen4-35B-A3B-FP8 | Current verified model | TP=2, 8K ctx, NVFP4 KV |
+| Qwen4-35B-A3B-FP8 | Current verified model | TP=2, 16K ctx, NVFP4 KV |
 | Qwen4-35B-A3B BF16 | About 114GB | Does not fit |
 | Qwen2.5 0.5B | Smoke test | TP=1, 2K ctx |
 | Llama 3.1 8B | Fits on 1x 24GB | TP=1 |
@@ -191,7 +191,7 @@ See [docs/gpu-memory-calculator.md](docs/gpu-memory-calculator.md). Quick refere
 | `VLLM_PORT` | `80` | Host port published by Compose |
 | `VLLM_API_KEY` | set in `.env` | API authentication key |
 | `TENSOR_PARALLEL_SIZE` | `2` | Tensor parallel size across the two GPUs |
-| `MAX_MODEL_LEN` | `8192` | Maximum context length |
+| `MAX_MODEL_LEN` | `16384` | Maximum context length |
 | `GPU_MEMORY_UTILIZATION` | `0.95` | Fraction of GPU memory to use |
 | `KV_CACHE_DTYPE` | `nvfp4` | KV cache dtype recommended for Qwen4 |
 | `ENABLE_AUTO_TOOL_CHOICE` | `true` | Required by clients that send `tool_choice=auto` |

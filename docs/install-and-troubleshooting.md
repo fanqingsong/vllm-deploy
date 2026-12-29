@@ -93,7 +93,7 @@ VLLM_MODEL=/data/models/Qwen4-35B-A3B-FP8
 VLLM_SERVED_MODEL_NAME=Qwen4-35B-A3B-FP8
 VLLM_PORT=80
 TENSOR_PARALLEL_SIZE=2
-MAX_MODEL_LEN=8192
+MAX_MODEL_LEN=16384
 GPU_MEMORY_UTILIZATION=0.95
 KV_CACHE_DTYPE=nvfp4
 VLLM_LOG_LEVEL=INFO
@@ -321,15 +321,27 @@ REASONING_PARSER=qwen4
 
 Workaround: turn off Tool for this model in Cherry Studio Provider Settings.
 
-### 11. Cherry Studio: `max_tokens=262144 cannot be greater than max_model_len=8192`
+### 11. Cherry Studio: `max_tokens=262144 cannot be greater than max_model_len`
 
 Symptom: HTTP 400 from `/v1/chat/completions`.
 
-Cause: Cherry Studio requested 262144 output tokens. The server is limited to 8192 because 2x 24GB cannot hold Qwen4's official 256K reasoning budget.
+Cause: Cherry Studio requested 262144 output tokens. The server context is limited because 2x 24GB cannot hold Qwen4's official 256K reasoning budget.
 
-Fix: in Cherry Studio, set Max Tokens to `4096` or `8192`. Also cap any separate reasoning/thinking token limit at 8192 or below.
+Fix: in Cherry Studio, set Max Tokens to `4096` or `8192`. Also cap any separate reasoning/thinking token limit so input plus output stays within `MAX_MODEL_LEN`.
 
 Do not raise `MAX_MODEL_LEN` to 262144 on this hardware.
+
+### 12. OpenCode: prompt exceeds `max_model_len`
+
+Symptom:
+
+```text
+This model's maximum context length is 8192 tokens. However, your prompt contains 8260 input tokens
+```
+
+Cause: OpenCode sent a prompt longer than the server context window. The limit covers input plus output.
+
+Fix: shorten the OpenCode context, or raise `MAX_MODEL_LEN` and recreate the container. The current setting is `16384`. If startup fails with insufficient KV cache, fall back to `8192`.
 
 ## Useful checks
 
