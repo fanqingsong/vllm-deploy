@@ -32,7 +32,7 @@ services:
       - "${VLLM_PORT:-8000}:8000"
 
     volumes:
-      - ${MODEL_CACHE_DIR:-../models}:/models:ro
+      - /data/models:/data/models:ro
       - ../scripts/serve-local-model.sh:/usr/local/bin/serve-local-model.sh:ro
 
     environment:
