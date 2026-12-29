@@ -21,7 +21,7 @@ name: vllm
 
 services:
   vllm:
-    image: ${VLLM_IMAGE:-swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/vllm/vllm-openai:latest}
+    image: ${VLLM_IMAGE:-swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/vllm/vllm-openai:qwen4}
     container_name: vllm
     runtime: nvidia
     ipc: host
@@ -99,7 +99,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 180s
+      start_period: 600s
 
     logging:
       driver: json-file
