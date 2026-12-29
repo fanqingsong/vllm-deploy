@@ -2,30 +2,33 @@
 
 Download model weights first, then point `VLLM_MODEL` at the container path.
 
-Expected layout:
+The current Compose file mounts host `/data/models` at `/data/models`.
+
+Verified Qwen4 layout:
 
 ```
-models/
-└── Qwen2.5-0.5B-Instruct/
-    ├── config.json
-    ├── generation_config.json
-    ├── model.safetensors
-    ├── tokenizer.json
-    ├── tokenizer_config.json
-    ├── vocab.json
-    └── merges.txt
+/data/models/Qwen4-35B-A3B-FP8/
+├── config.json
+├── model-*.safetensors
+└── tokenizer files
 ```
 
-The host `models/` directory is mounted at `/models` in the container, so the matching setting is:
+Download the FP8 checkpoint for 2x RTX 4090:
 
 ```bash
-VLLM_MODEL=/models/Qwen2.5-0.5B-Instruct
-VLLM_SERVED_MODEL_NAME=Qwen2.5-0.5B-Instruct
-MODEL_CACHE_DIR=../models
+modelscope download --model Qwen/Qwen4-35B-A3B-FP8 \
+  --local_dir /data/models/Qwen4-35B-A3B-FP8
 ```
 
-Check a folder before starting:
+Matching `.env` settings:
 
 ```bash
-bash scripts/check-local-model.sh models/Qwen2.5-0.5B-Instruct
+VLLM_MODEL=/data/models/Qwen4-35B-A3B-FP8
+VLLM_SERVED_MODEL_NAME=Qwen4-35B-A3B-FP8
 ```
+
+The BF16 repo `Qwen/Qwen4-35B-A3B` is about 114GB and does not fit in 48GB.
+
+A small smoke-test model can still live under `models/`, but that directory is no longer the Compose mount. Either copy it to `/data/models/` or change the volume mapping.
+
+See [docs/install-and-troubleshooting.md](../docs/install-and-troubleshooting.md) for the full install path.
