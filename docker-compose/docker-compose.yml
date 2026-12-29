@@ -21,7 +21,7 @@ name: vllm
 
 services:
   vllm:
-    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    image: ${VLLM_IMAGE:-swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/vllm/vllm-openai:latest}
     container_name: vllm
     runtime: nvidia
     ipc: host
