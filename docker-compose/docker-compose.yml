@@ -36,7 +36,7 @@ services:
       - ../scripts/serve-local-model.sh:/usr/local/bin/serve-local-model.sh:ro
 
     environment:
-      - VLLM_LOGGING_LEVEL=${VLLM_LOG_LEVEL:-info}
+      - VLLM_LOGGING_LEVEL=${VLLM_LOG_LEVEL:-INFO}
       - CUDA_VISIBLE_DEVICES=0,1
       - NVIDIA_VISIBLE_DEVICES=0,1
       - VLLM_ENABLE_CUDA_COMPATIBILITY=${VLLM_ENABLE_CUDA_COMPATIBILITY:-0}
